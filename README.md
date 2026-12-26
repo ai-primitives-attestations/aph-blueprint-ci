@@ -21,19 +21,66 @@ The reusable workflow runs these stages:
 3. Validate collection schemas, item paths and primitive files.
 4. Build a versioned bundle and deployment manifest.
 5. Record exact SHA-256 inventory metadata.
-6. Optionally attest the ZIP and deployment manifest.
-7. Download the artifacts and, when enabled, verify both attestations against
+6. Generate a packaged-file SPDX 2.3 SBOM and a separate npm toolchain SBOM.
+7. Optionally attest the ZIP, deployment manifest and both SBOM documents;
+   also attest the packaged-file SBOM as the ZIP's composition.
+8. Download the artifacts and, when enabled, verify the attestations against
    the expected repository, source commit/ref and pinned reusable workflow.
-8. Recheck the same-build digest inventory and upload the gate report.
-9. On an explicit `workflow_dispatch` from `main`, publish only when
-   attestation and the gate succeed. A separate job downloads the release and
-   verifies both subjects again; it also checks that a modified ZIP is rejected.
+9. Require the signed SBOM predicate to equal the released SBOM, verify its
+   file list and checksums against the ZIP, and recheck the digest inventory.
+10. On an explicit `workflow_dispatch` from `main`, stage a draft with all assets
+    and publish only when attestation and the gate succeed. A separate job
+    downloads the release and repeats verification.
+
+With `immutable-release: true`, repository release immutability must already be
+enabled. The publisher checks the setting before creating the draft and
+verifies GitHub's native release attestation after publication. The client
+verifies all six release assets and rejects a modified ZIP using both the
+workflow provenance and the native release attestation. Immutability affects
+future releases, not existing mutable releases.
 
 Publishing requires `attest: true`. Pull requests do not create attestations or
 releases. The caller must grant `contents: write`, `attestations: write` and
 `id-token: write` for the reusable workflow; individual jobs use narrower
 permissions. Release notes and the client job summary provide verification
 instructions.
+
+## Practical FOSDEM 2026 lessons
+
+These are selected applications of the talks, not claims that a conference
+presentation proves the security of this workflow.
+
+| Lesson | Decision for this prototype | Value and limits |
+| --- | --- | --- |
+| [SBOM lifecycle](https://archive.fosdem.org/2026/schedule/event/DVPCJC-the_day_in_a_life_of_a_sbom/) | Separate `bundle.spdx.json` from `toolchain.spdx.json`. | The former inventories ZIP files; the latter comes from `npm sbom --package-lock-only` and describes build dependencies. Neither observes runtime dependencies, installed state or dynamically fetched tools. |
+| [Policy-as-code](https://archive.fosdem.org/2026/schedule/event/UGRZNA-conforma-supply-chain-policy-as-code/) | Enforce exact SBOM-to-ZIP equality and signed predicate equality in the existing gate. | Missing files, extra files and changed checksums fail. No Conforma deployment is needed for this small fixed policy. Consumer policy still needs independent administration. |
+| [PURLs](https://archive.fosdem.org/2026/schedule/event/DRGX73-purl/) | Keep npm-generated package identifiers; do not invent an APH PURL type. | Build dependencies can be correlated with ecosystem tools. A path and content digest are sufficient for an authored primitive file here. |
+| [SPDX 3.1 graph](https://archive.fosdem.org/2026/schedule/event/9Q9EEL-what_is_new_in_spdx_3_1_which_is_now_a_living_knowledge_graph/) | Use SPDX 2.3 for this test; defer graph modelling. | It works with npm and GitHub's SBOM attestation. A talk abstract is not proof of released schema/tool interoperability. No model or dataset dependency is inferred from Markdown. |
+| [OSS Rebuild observability](https://archive.fosdem.org/2026/schedule/event/EP8AMW-oss-rebuild-observability/) | Defer eBPF, network interception and independent rebuild infrastructure. | The current same-build signature does not prove an independently reproduced build. Add instrumentation only for a concrete unexpected-network or reproducibility case. |
+| Attestation usability | Put verification commands and scope limitations in release notes and job summaries. | Users can distinguish producer provenance, composition and GitHub's release membership guarantee without a new UI. |
+
+The packaged-file SBOM generator deliberately makes no license conclusions,
+using `NOASSERTION`; it is not a license scanner or vulnerability scanner.
+SPDX's package verification code uses SHA-1 as required by that format; SHA-256
+checksums and signed attestations provide the integrity checks here. Local
+qualification validates generated documents against the official SPDX 2.3
+JSON schema; CI enforces exact content correspondence, not a full SPDX
+semantic/licensing audit.
+
+GitHub's [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+automatically get a release attestation covering the release tag, commit and
+attached assets. This is distinct from Actions provenance and does not
+automatically create an SBOM. Titles and release notes remain editable.
+GitHub's repository SBOM export describes the dependency graph, not arbitrary
+ZIP contents. The old export endpoint is retired; both it and the documented
+asynchronous generation endpoint returned HTTP 404 in the example repository
+during this study. We therefore generate the two documents locally rather than
+claiming a working automatic GitHub SBOM export.
+
+Keep VEX, a graph database, multiple additional signing providers and richer
+evaluation attestations out of this workflow until there is a concrete
+consumer requirement. The existing npm audit reports eight moderate findings;
+an SBOM exposes composition but does not remediate or waive them.
 
 ## Checking for blueprint updates
 
@@ -64,7 +111,7 @@ every caller; a differing SHA alone does not establish version ordering.
 - The blueprint owner owns workflow and verifier review.
 - GitHub Actions owns runner identity and attestation identity.
 - The digest inventory is produced by the same build. The attestation verifies
-  the two artifact bytes and signer identity; it does not independently
+  artifact bytes and signer identity; it does not independently
   authenticate the inventory.
 - The signing job attests artifacts downloaded from a separate build job. It
   does not independently prove how those bytes were built or establish a SLSA
@@ -72,8 +119,9 @@ every caller; a differing SHA alone does not establish version ordering.
 - The client job runs on GitHub Actions under the same administration as the
   server gate. Its expected identities come from workflow inputs; independent
   clients must obtain trusted pins separately.
-- Content safety, freshness, rollback prevention, revocation and release-tag
-  protection are not established by this prototype.
+- Content safety, freshness, rollback prevention and revocation are not
+  established. Native immutable releases add tag/asset protection, not a
+  minimum acceptable version or immutable release notes.
 - Releasing public evidence can create immutable public transparency entries;
   attestation is opt-in.
 
