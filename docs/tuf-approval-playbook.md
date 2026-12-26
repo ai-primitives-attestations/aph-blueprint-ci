@@ -120,6 +120,21 @@ The metadata service received 166 HTTP requests. The full run, including
 existing GitHub evidence verification, took 113.651 seconds on one host; this
 is an observation, not a benchmark.
 
+The [hosted qualification](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52002287068)
+also passed all 42 expected outcomes, with the same counts and 166 loopback
+HTTP requests. Evidence verification and scenarios took 69.151 seconds; the
+whole job took 1 minute 24 seconds. It used Python-TUF 7.0.1 and GitHub CLI
+2.106.0. The `tuf-approval-results` artifact contains the report, summary,
+public root and signed metadata revisions; GitHub artifact retention is finite.
+The hosted root fingerprint was
+`60047ec727fff6c8e564733c927f784eec1f3d9d3ff95744e1f81e84a954c4c5`.
+This is recorded evidence of a synthetic root, not a production trust anchor.
+
+Syntax checks, workflow lint and the three existing ZIP SBOM tests passed.
+No unexpected policy or cryptographic failure occurred in
+the local or hosted qualification. The eight acceptance gaps remain unresolved
+by design; a green experiment run is not a green production-security decision.
+
 TUF adds authenticated approval distribution and stateful rollback detection
 that immutable releases and provenance do not provide. The next integration
 candidate is the blueprint updater's release selection, not an extra signature

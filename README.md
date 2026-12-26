@@ -151,6 +151,10 @@ Local qualification produced 42 expected outcomes across two consumer caches:
 eight accepts, 26 enforced rejections and eight known acceptance gaps. Both
 existing releases passed native asset membership, provenance and signed
 composition checks before the policy scenarios ran.
+The [hosted qualification](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52002287068)
+reproduced those counts and retained the report, public root and signed metadata.
+These results support TUF as an update-policy candidate, not a claim that
+independent bootstrap, immediate revocation or recovery governance is solved.
 
 ## Checking for blueprint updates
 
