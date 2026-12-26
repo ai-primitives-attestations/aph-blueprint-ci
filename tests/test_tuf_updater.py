@@ -237,9 +237,17 @@ if (process.argv[2] === 'release') {
 
     @unittest.skipUnless(os.environ.get("TUF_LIVE_GITHUB") == "1", "Explicit live GitHub check not enabled")
     def test_live_approved_release_uses_real_github_and_updates_disposable_workflow(self) -> None:
+        source = subprocess.check_output([
+            "gh", "api",
+            "repos/ai-primitives-attestations/aph-example-all-primitives/contents/"
+            ".github/workflows/collection-ci.yml?ref=74bdf0566f95c15286dc27ad9b9042c0ac36f7b0",
+            "-H", "Accept: application/vnd.github.raw+json",
+        ], text=True, timeout=45)
+        self.assertEqual(source.count(NEW["sha"]), 2)
+        self.workflow.write_text(source.replace(NEW["sha"], OLD["sha"]))
         result = self.run_checker(self.current, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.workflow.read_text(), WORKFLOW.replace(OLD["sha"], NEW["sha"]))
+        self.assertEqual(self.workflow.read_text(), source)
         self.assertFalse(self.log.exists())
 
 
@@ -275,6 +283,7 @@ def main() -> None:
             "failures": len(result.failures), "errors": len(result.errors),
             "skipped": len(result.skipped), "known_acceptance_gaps": GAPS,
             "live_github": os.environ.get("TUF_LIVE_GITHUB") == "1",
+            "live_workflow_source": "aph-example-all-primitives@74bdf0566f95c15286dc27ad9b9042c0ac36f7b0",
             "scope": "Real updater on disposable workflows; synthetic same-host policy and provisioning.",
         }, indent=2) + "\n")
     raise SystemExit(0 if result.wasSuccessful() else 1)

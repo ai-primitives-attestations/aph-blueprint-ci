@@ -67,7 +67,11 @@ TUF_LIVE_GITHUB=1 out/tuf-venv/bin/python tests/test_tuf_updater.py \
 The tests run the actual Node updater and Python-TUF resolver against a
 loopback HTTP service, on disposable workflow files. Most GitHub calls use
 deterministic fixtures to exercise errors; one opt-in test queries the real
-approved public blueprint release. Tests never update the collection's actual
+approved public blueprint release and updates a disposable copy of the full
+example caller, fetched at committed revision
+`74bdf0566f95c15286dc27ad9b9042c0ac36f7b0`. It restores the exact original
+caller bytes after replacing only the two deliberately outdated pins.
+Tests never update the collection's actual
 workflow, create a release or publish a Sigstore record. Omit
 `TUF_LIVE_GITHUB=1` to skip the live GitHub case.
 
