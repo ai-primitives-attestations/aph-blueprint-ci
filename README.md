@@ -179,6 +179,31 @@ The release tag and repository are trusted inputs, not an independently
 authenticated update authority. A newer release may not be compatible with
 every caller; a differing SHA alone does not establish version ordering.
 
+### Opt-in synthetic TUF selection
+
+The [updater playbook](docs/tuf-updater-playbook.md) defines explicit authority,
+bootstrap, cache and recovery responsibilities and documents the optional
+TUF-backed selection path:
+
+```sh
+node scripts/check-blueprint.mjs \
+  --tuf-url "$TUF_URL" --tuf-root "$TUF_ROOT" \
+  --tuf-root-sha256 "$TUF_ROOT_SHA256" --tuf-min-policy-version "$TUF_POLICY_FLOOR" \
+  --tuf-cache out/tuf-cache --tuf-python out/tuf-venv/bin/python
+```
+
+Install the optional Python dependencies from `requirements-tuf.txt` first.
+Add `--update` for a local two-pin update. TUF mode refreshes mandatory signed
+policy, checks its scope/floor/expiry and verifies the exact approved GitHub tag
+against its signed commit. Failed policy or release verification never falls
+back to latest and never writes the workflow. Check-only preserves the existing
+warning-only behavior for differing pins; it is not an execution gate.
+
+The existing mode remains unchanged unless all explicit TUF inputs are supplied.
+The example collection carries the same scripts, but its CI remains on the
+qualified blueprint pin. Synthetic same-host provisioning does not establish
+independent administration; a stale recovery floor can still permit downgrade.
+
 ## Trust boundaries
 
 - Collection repositories own source review and merge policy.

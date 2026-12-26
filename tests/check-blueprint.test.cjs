@@ -60,3 +60,18 @@ test('release lookup failures and invalid SHAs fail without updates', (t) => {
   assert.notEqual(run('--update').status, 0);
   assert.equal(fs.readFileSync(workflow, 'utf8'), fixture);
 });
+
+test('incomplete TUF inputs and invalid floors fail without modifying the workflow', (t) => {
+  const { workflow, run } = setup(t);
+  for (const args of [
+    ['--tuf-url', 'https://policy.invalid/'],
+    ['--tuf-python', '/not/an/interpreter'],
+    ['--tuf-url', 'https://policy.invalid/', '--tuf-root', 'root.json',
+      '--tuf-root-sha256', '0'.repeat(64), '--tuf-min-policy-version', '0', '--tuf-cache', 'cache'],
+  ]) {
+    const result = run('--update', ...args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /TUF mode requires|positive integer/);
+    assert.equal(fs.readFileSync(workflow, 'utf8'), fixture);
+  }
+});

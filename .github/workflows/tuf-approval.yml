@@ -4,14 +4,22 @@ on:
   pull_request:
     paths:
       - scripts/tuf-approval.py
+      - scripts/check-blueprint.mjs
+      - scripts/resolve-blueprint-policy.py
       - scripts/bundle-sbom.py
+      - tests/test_tuf_updater.py
+      - tests/check-blueprint.test.cjs
       - requirements-tuf.txt
       - .github/workflows/tuf-approval.yml
   push:
     branches: [main]
     paths:
       - scripts/tuf-approval.py
+      - scripts/check-blueprint.mjs
+      - scripts/resolve-blueprint-policy.py
       - scripts/bundle-sbom.py
+      - tests/test_tuf_updater.py
+      - tests/check-blueprint.test.cjs
       - requirements-tuf.txt
       - .github/workflows/tuf-approval.yml
   workflow_dispatch:
@@ -60,4 +68,64 @@ jobs:
         with:
           name: tuf-approval-results
           path: out/tuf-approval
+          if-no-files-found: error
+
+  updater:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TUF_LIVE_GITHUB: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-example-all-primitives
+          ref: 74bdf0566f95c15286dc27ad9b9042c0ac36f7b0
+          path: .example
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Describe opt-in updater qualification
+        run: |
+          {
+            echo '## Opt-in TUF updater'
+            echo 'Synthetic same-host authority; exact approved release selection with no latest fallback.'
+            echo 'Tests run the actual blueprint and example scripts on disposable workflows, not the live collection caller.'
+            echo 'A stale floor with a fresh cache can still downgrade pins: a known governance gap.'
+            echo 'Client commands and bootstrap/recovery responsibilities: [updater playbook](https://github.com/ai-primitives-attestations/aph-blueprint-ci/blob/main/docs/tuf-updater-playbook.md).'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install optional policy tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tuf-venv"
+          "$RUNNER_TEMP/tuf-venv/bin/python" -m pip install -r requirements-tuf.txt
+          "$RUNNER_TEMP/tuf-venv/bin/python" -m pip check
+      - name: Verify scaffold parity and existing updater behavior
+        run: |
+          cmp scripts/check-blueprint.mjs .example/scripts/check-blueprint.mjs
+          cmp scripts/resolve-blueprint-policy.py .example/scripts/resolve-blueprint-policy.py
+          cmp requirements-tuf.txt .example/requirements-tuf.txt
+          node --test tests/check-blueprint.test.cjs
+      - name: Qualify both real updater copies
+        run: |
+          mkdir -p out/tuf-updater
+          "$RUNNER_TEMP/tuf-venv/bin/python" tests/test_tuf_updater.py \
+            --report out/tuf-updater/blueprint-report.json \
+            --fixtures out/tuf-updater/provisioning 2>&1 | tee out/tuf-updater/blueprint-tests.log
+          BLUEPRINT_CHECKER="$GITHUB_WORKSPACE/.example/scripts/check-blueprint.mjs" \
+            "$RUNNER_TEMP/tuf-venv/bin/python" tests/test_tuf_updater.py \
+            --report out/tuf-updater/example-report.json 2>&1 | tee out/tuf-updater/example-tests.log
+          {
+            echo 'Both copies passed policy selection, two-pin updates, rollback/withdrawal/outage rejection and real approved GitHub release lookup.'
+            echo 'Expiry during GitHub lookup prevented writing. Policy failures never invoked GitHub latest.'
+            echo 'The fresh-cache/stale-floor downgrade was observed, not resolved.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tuf-updater-results
+          path: out/tuf-updater
           if-no-files-found: error

@@ -138,5 +138,6 @@ by design; a green experiment run is not a green production-security decision.
 TUF adds authenticated approval distribution and stateful rollback detection
 that immutable releases and provenance do not provide. The next integration
 candidate is the blueprint updater's release selection, not an extra signature
-on every collection job. Do not integrate it until bootstrap, policy ownership,
-expiry/outage behavior and recovery-floor governance are decided.
+on every collection job. The user subsequently selected an opt-in synthetic
+integration: see the [updater playbook](tuf-updater-playbook.md) for the explicit
+prototype responsibilities and remaining production-governance prerequisites.

@@ -105,10 +105,15 @@ def root_bytes(signers: dict, expires: datetime) -> bytes:
 
 def repository(signers: dict, revision: int, approved: list[dict],
                expires: datetime) -> dict[str, bytes]:
-    policy = json.dumps({"repository": REPOSITORY, "approved": approved},
-                        sort_keys=True).encode()
+    return policy_repository(signers, revision, TARGET,
+                             {"repository": REPOSITORY, "approved": approved}, expires)
+
+
+def policy_repository(signers: dict, revision: int, target: str, policy: dict,
+                      expires: datetime) -> dict[str, bytes]:
+    policy_bytes = json.dumps(policy, sort_keys=True).encode()
     targets = Targets(version=revision, expires=expires)
-    targets.targets[TARGET] = TargetFile.from_data(TARGET, policy, ["sha256"])
+    targets.targets[target] = TargetFile.from_data(target, policy_bytes, ["sha256"])
     targets_data = signed(targets, signers["targets"])
     snapshot = Snapshot(version=revision, expires=expires, meta={
         "targets.json": MetaFile.from_data(revision, targets_data, ["sha256"]),
@@ -120,7 +125,7 @@ def repository(signers: dict, revision: int, approved: list[dict],
         "/metadata/targets.json": targets_data,
         "/metadata/snapshot.json": snapshot_data,
         "/metadata/timestamp.json": signed(timestamp, signers["timestamp"]),
-        f"/targets/{TARGET}": policy,
+        f"/targets/{target}": policy_bytes,
     }
 
 
