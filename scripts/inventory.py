@@ -24,11 +24,11 @@ def main():
     args = parser.parse_args()
 
     assets = {
-        path.name: {
+        path.relative_to(args.dist).as_posix(): {
             "sha256": digest(path),
             "size": path.stat().st_size,
         }
-        for path in args.dist.iterdir()
+        for path in args.dist.rglob("*")
         if path.is_file()
     }
     zip_assets = sorted(name for name in assets if name.endswith(".zip"))
