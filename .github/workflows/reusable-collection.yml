@@ -233,7 +233,7 @@ jobs:
           done
           gh attestation verify "out/dist/$ZIP" \
             --repo "$GITHUB_REPOSITORY" --bundle out/sbom.sigstore.json \
-            --predicate-type https://spdx.dev/Document \
+            --predicate-type https://spdx.dev/Document/v2.3 \
             --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \
             --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
             --source-ref "$GITHUB_REF" --deny-self-hosted-runners \
@@ -411,7 +411,7 @@ jobs:
           done
           gh attestation verify "download/$zip_name" \
             --repo "$GITHUB_REPOSITORY" --bundle download/sbom.sigstore.json \
-            --predicate-type https://spdx.dev/Document \
+            --predicate-type https://spdx.dev/Document/v2.3 \
             --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \
             --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
             --source-ref "$GITHUB_REF" --deny-self-hosted-runners \

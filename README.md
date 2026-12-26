@@ -71,6 +71,10 @@ GitHub's [immutable releases](https://docs.github.com/en/code-security/concepts/
 automatically get a release attestation covering the release tag, commit and
 attached assets. This is distinct from Actions provenance and does not
 automatically create an SBOM. Titles and release notes remain editable.
+The pinned `actions/attest` action emits the versioned predicate type
+`https://spdx.dev/Document/v2.3`. Requiring the unversioned URI failed the first
+hosted test at the gate and skipped publication; the verifier must use the
+actual versioned type.
 GitHub's repository SBOM export describes the dependency graph, not arbitrary
 ZIP contents. The old export endpoint is retired; both it and the documented
 asynchronous generation endpoint returned HTTP 404 in the example repository
