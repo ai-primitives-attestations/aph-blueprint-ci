@@ -44,6 +44,12 @@ that setting. Misconfiguration is detected after publication and fails the
 workflow, but cannot undo a release already published. Configure and verify
 the setting administratively before dispatch; no administration credential is
 passed to the workflow.
+Native attestations can appear asynchronously after publication. The first
+immutable test release was successfully published, but its immediate native
+verification reported no attestation; a later check verified it. The helper
+[`scripts/verify-release.sh`](scripts/verify-release.sh) waits up to 12 attempts
+only for that specific missing-attestation response. Signature, identity and
+other errors fail immediately; continued absence fails after the bounded wait.
 
 Publishing requires `attest: true`. Pull requests do not create attestations or
 releases. The caller must grant `contents: write`, `attestations: write` and
