@@ -134,6 +134,24 @@ failure for other errors, and exhaustion of the bounded wait. These are
 prototype checks, not evidence of independent administration, complete content
 safety or regulatory compliance.
 
+## Standalone TUF approval-policy qualification
+
+The [TUF playbook](docs/tuf-approval-playbook.md) qualifies authenticated
+approval and withdrawal using two existing immutable collection releases.
+It leaves the reusable collection workflow and updater unchanged. A separate
+read-only workflow verifies existing release evidence and exercises synthetic
+TUF metadata over loopback HTTP with separate server/client caches.
+
+The experiment treats fresh/lost-cache stale-policy acceptance, cached approval
+without refresh and stale recovery floors as known gaps, not security successes.
+Synthetic root provisioning and recovery records do not demonstrate independent
+administration. Its JSON report and job summary distinguish these gaps from
+enforced rejection cases. No new public Sigstore record or release is created.
+Local qualification produced 42 expected outcomes across two consumer caches:
+eight accepts, 26 enforced rejections and eight known acceptance gaps. Both
+existing releases passed native asset membership, provenance and signed
+composition checks before the policy scenarios ran.
+
 ## Checking for blueprint updates
 
 The scaffold script [`scripts/check-blueprint.mjs`](scripts/check-blueprint.mjs)

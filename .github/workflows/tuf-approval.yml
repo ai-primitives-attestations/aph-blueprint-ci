@@ -1,0 +1,63 @@
+name: TUF approval policy qualification
+
+on:
+  pull_request:
+    paths:
+      - scripts/tuf-approval.py
+      - scripts/bundle-sbom.py
+      - requirements-tuf.txt
+      - .github/workflows/tuf-approval.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/tuf-approval.py
+      - scripts/bundle-sbom.py
+      - requirements-tuf.txt
+      - .github/workflows/tuf-approval.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Describe scope and client procedure
+        run: |
+          {
+            echo '## TUF approval policy'
+            echo 'Read-only qualification of existing immutable releases; no new release or public Sigstore record.'
+            echo 'Synthetic keys and separate consumer caches share one runner, not independent administrators.'
+            echo 'Client procedure: authenticate provisioned root and recovery floor, refresh TUF, authorize exact release/source/blueprint/ZIP, then verify existing release evidence.'
+            echo 'Fresh/lost-cache acceptance gaps are expected findings, not security successes.'
+            echo 'See the [playbook](https://github.com/ai-primitives-attestations/aph-blueprint-ci/blob/main/docs/tuf-approval-playbook.md).'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install experiment dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tuf-venv"
+          "$RUNNER_TEMP/tuf-venv/bin/python" -m pip install -r requirements-tuf.txt
+          "$RUNNER_TEMP/tuf-venv/bin/python" -m pip check
+      - name: Download existing release evidence
+        run: |
+          mkdir -p out/tuf-old out/tuf-new
+          gh release download all-primitives-v1.0.2 \
+            --repo ai-primitives-attestations/aph-example-all-primitives --dir out/tuf-old
+          gh release download all-primitives-v1.0.3 \
+            --repo ai-primitives-attestations/aph-example-all-primitives --dir out/tuf-new
+      - name: Verify evidence and qualify approval policy
+        run: |
+          "$RUNNER_TEMP/tuf-venv/bin/python" scripts/tuf-approval.py \
+            --old-dir out/tuf-old --new-dir out/tuf-new --output out/tuf-approval
+          cat out/tuf-approval/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tuf-approval-results
+          path: out/tuf-approval
+          if-no-files-found: error
