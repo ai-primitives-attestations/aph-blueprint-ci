@@ -1,0 +1,197 @@
+name: AI Primitives Hub blueprint
+
+on:
+  workflow_call:
+    inputs:
+      collection-file:
+        required: true
+        type: string
+      blueprint-ref:
+        required: true
+        type: string
+      bundle-version:
+        required: false
+        default: ""
+        type: string
+      publish:
+        required: false
+        default: false
+        type: boolean
+      attest:
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify package lock and Node runtime
+        run: |
+          set -euo pipefail
+          test -f package.json
+          test -f package-lock.json
+          node --version
+          npm ci
+      - name: Validate collection and primitives
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          npm run validate -- --output-markdown out/validation.md
+          test -f out/validation.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-validation
+          path: out/validation.md
+          if-no-files-found: error
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      zip: ${{ steps.files.outputs.zip }}
+      manifest: ${{ steps.files.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - name: Install pinned collection tooling
+        run: |
+          set -euo pipefail
+          npm ci
+      - name: Build governed bundle
+        env:
+          VERSION_OVERRIDE: ${{ inputs.bundle-version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/dist
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            version="$VERSION_OVERRIDE"
+          else
+            version="$(npm run compute-collection-version -- --collection-file '${{ inputs.collection-file }}' -o json | jq -r '.data.nextVersion')"
+          fi
+          echo "Building ${{ inputs.collection-file }} at $version"
+          npm run build-collection-bundle -- \
+            --collection-file '${{ inputs.collection-file }}' \
+            --version "$version" \
+            --out-dir out/dist
+          python3 .blueprint/scripts/inventory.py \
+            --dist out/dist \
+            --collection '${{ inputs.collection-file }}' \
+            --version "$version" \
+            --report out/evidence.json
+      - name: Identify release assets
+        id: files
+        run: |
+          set -euo pipefail
+          zip="$(python3 -c 'import json; d=json.load(open("out/evidence.json")); print(d["zip_asset"])')"
+          manifest="$(python3 -c 'import json; d=json.load(open("out/evidence.json")); print(d["manifest_asset"])')"
+          test -f "out/dist/$zip"
+          test -f "out/dist/$manifest"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-evidence
+          path: |
+            out/dist/
+            out/evidence.json
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence
+          path: out
+      - name: Attest bundle and manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/dist/${{ needs.build.outputs.zip }}
+            out/dist/${{ needs.build.outputs.manifest }}
+          show-summary: false
+
+  gate:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence
+          path: out
+      - name: Verify downloaded evidence
+        run: |
+          set -euo pipefail
+          python3 .blueprint/scripts/verify-evidence.py \
+            --dist out/dist \
+            --evidence out/evidence.json \
+            --report out/server-gate.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-gate
+          path: out/server-gate.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, gate]
+    if: ${{ inputs.publish && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence
+          path: out
+      - name: Publish only after gate passes
+        run: |
+          set -euo pipefail
+          test -f out/server-gate.json
+          version="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["version"])')"
+          collection="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["collection_id"])')"
+          zip="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["zip_asset"])')"
+          manifest="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["manifest_asset"])')"
+          tag="${collection}-v${version}"
+          gh release create "$tag" \
+            --title "${collection} ${version}" \
+            --notes "Published by the AI Primitives Hub blueprint CI." \
+            "out/dist/$zip" "out/dist/$manifest"
