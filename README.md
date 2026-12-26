@@ -203,6 +203,12 @@ The existing mode remains unchanged unless all explicit TUF inputs are supplied.
 The example collection carries the same scripts, but its CI remains on the
 qualified blueprint pin. Synthetic same-host provisioning does not establish
 independent administration; a stale recovery floor can still permit downgrade.
+The [hosted integration qualification](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52014794482)
+passed 14 tests for each updater copy, four Node tests and the original
+42-outcome policy qualification. Both copies updated a disposable full caller
+using the actual approved public release. The downgrade gap was reproduced,
+not fixed. [Normal collection CI](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52014374205)
+also passed without creating attestations or a release.
 
 ## Trust boundaries
 

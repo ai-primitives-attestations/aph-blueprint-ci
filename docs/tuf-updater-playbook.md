@@ -136,3 +136,45 @@ separate cache. No automated long-lived signing/key-management service is provid
 
 The practical result is an opt-in authenticated selection path, not a claim that
 the default updater or production collection CI now has independent approval.
+
+## Observed qualification
+
+The [final hosted run](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52014794482)
+passed both jobs at blueprint source revision
+`e07a6d7fd5c3bfa127fb8ef5d31bd422cc892df1`.
+
+- Each updater copy passed 14 integration tests, with no errors, failures or
+  skips. These are the same scenarios applied to two copies, not 28 independent
+  assurance controls. Both exercised the real GitHub approved-release lookup
+  and full committed collection caller on disposable files.
+- Policy withdrawal, retained-state rollback, tampering, expiry, incorrect
+  bootstrap, missing target, invalid scope, retired key and outage prevented
+  updates. Policy rejection made no GitHub calls. Tag substitution, draft
+  releases and GitHub lookup failures also left the workflow untouched.
+- An approval that expired during a deliberately delayed GitHub lookup did
+  not write pins. Check-only left differing pins unchanged; explicit update
+  replaced only the two pins and restored the full caller's expected bytes.
+- Each copy also confirmed the known stale-floor/fresh-cache downgrade gap.
+  A passing test here means the gap was reproduced, not fixed.
+- Four Node tests passed, preserving the legacy updater behavior and rejecting
+  incomplete TUF inputs. Scaffold scripts and dependency pins matched byte-for-byte.
+- The original policy qualification still produced 42 expected outcomes:
+  eight accepts, 26 rejections and eight known acceptance gaps. Existing release
+  evidence passed again. That job took 1 minute 17 seconds; the updater job
+  took 54 seconds. These single-run timings are not performance benchmarks.
+
+The `tuf-updater-results` artifact retains both JSON reports, test logs and
+synthetic public provisioning fixtures; the `tuf-approval-results` artifact
+retains the existing-release policy evidence. Artifact retention is finite.
+
+The [normal collection CI run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52014374205)
+passed validation, preview build, digest/composition gate, default update check
+and plugin packaging at example revision
+`74bdf0566f95c15286dc27ad9b9042c0ac36f7b0`. Attestation, publication and release
+client jobs were intentionally skipped on that push. No new release, public
+Sigstore record or live workflow-pin update was made.
+
+No unexpected policy/cryptographic failure occurred during qualification.
+Independent provisioning and governance, protected state, immediate withdrawal
+and root-compromise recovery remain unverified prerequisites, not successful
+claims. The existing npm dependency findings remain outside this change.
