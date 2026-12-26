@@ -11,7 +11,7 @@ on:
         type: string
       bundle-version:
         required: false
-        default: ""
+        default: "1.0.0"
         type: string
       publish:
         required: false
@@ -86,7 +86,7 @@ jobs:
           if [[ -n "$VERSION_OVERRIDE" ]]; then
             version="$VERSION_OVERRIDE"
           else
-            version="$(npm run compute-collection-version -- --collection-file '${{ inputs.collection-file }}' -o json | jq -r '.data.nextVersion')"
+            version="1.0.0"
           fi
           echo "Building ${{ inputs.collection-file }} at $version"
           npm run build-collection-bundle -- \
