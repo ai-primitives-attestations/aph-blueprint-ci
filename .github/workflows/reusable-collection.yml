@@ -137,15 +137,26 @@ jobs:
           name: blueprint-evidence
           path: out
       - name: Attest bundle and manifest
+        id: provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             out/dist/${{ needs.build.outputs.zip }}
             out/dist/${{ needs.build.outputs.manifest }}
           show-summary: false
+      - name: Preserve attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE_PATH" out/provenance.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-attestation
+          path: out/provenance.sigstore.json
+          if-no-files-found: error
 
   gate:
-    needs: [build]
+    needs: [build, attest]
+    if: ${{ always() && needs.build.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -163,6 +174,41 @@ jobs:
         with:
           name: blueprint-evidence
           path: out
+      - name: Require an attested, explicitly dispatched release
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          ATTEST: ${{ inputs.attest }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == "true" ]] && \
+             [[ "$ATTEST" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Publication requires attestation and a manual dispatch from main."
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+        with:
+          name: blueprint-attestation
+          path: out
+      - name: Verify attestation identity and subjects
+        if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+          ZIP: ${{ needs.build.outputs.zip }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          for asset in "$ZIP" "$MANIFEST"; do
+            gh attestation verify "out/dist/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle out/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
       - name: Verify downloaded evidence
         run: |
           set -euo pipefail
@@ -170,6 +216,24 @@ jobs:
             --dist out/dist \
             --evidence out/evidence.json \
             --report out/server-gate.json
+      - name: Summarize client verification
+        env:
+          ATTEST: ${{ inputs.attest }}
+          BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Collection evidence"
+            if [[ "$ATTEST" == "true" && "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+              echo "Both subjects passed attestation verification. Download the blueprint-evidence and blueprint-attestation artifacts and verify each asset:"
+              echo '```sh'
+              printf '%s\n' "gh attestation verify \"\$ASSET\" --repo $GITHUB_REPOSITORY --bundle provenance.sigstore.json --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml --signer-digest $BLUEPRINT_REF --source-digest $GITHUB_SHA --source-ref $GITHUB_REF --deny-self-hosted-runners"
+              echo '```'
+              echo "Obtain trusted source and workflow pins independently."
+            else
+              echo "Preview only: no attestation was created."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blueprint-gate
@@ -178,27 +242,112 @@ jobs:
 
   publish:
     needs: [build, gate]
-    if: ${{ inputs.publish && github.event_name != 'pull_request' }}
+    if: ${{ inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: blueprint-evidence
           path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-gate
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-attestation
+          path: out
       - name: Publish only after gate passes
+        id: release
         run: |
           set -euo pipefail
           test -f out/server-gate.json
+          python3 -c 'import json; import sys; sys.exit(0 if json.load(open("out/server-gate.json"))["accepted"] is True else 1)'
           version="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["version"])')"
           collection="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["collection_id"])')"
           zip="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["zip_asset"])')"
           manifest="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["manifest_asset"])')"
           tag="${collection}-v${version}"
+          cat > out/release-notes.md <<EOF
+          Synthetic AI Primitives Hub collection release.
+
+          Verify the downloaded ZIP and deployment manifest with GitHub CLI:
+
+          \`\`\`sh
+          gh attestation verify "\$ASSET" --repo $GITHUB_REPOSITORY \\
+            --bundle provenance.sigstore.json \\
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \\
+            --signer-digest $BLUEPRINT_REF --source-digest $GITHUB_SHA \\
+            --source-ref $GITHUB_REF --deny-self-hosted-runners
+          \`\`\`
+
+          Set ASSET to the downloaded ZIP, then to the deployment manifest.
+          Obtain expected identity and source pins
+          through an independent policy channel; these notes are not that channel.
+          Provenance does not establish content safety or rollback protection.
+          EOF
           gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "${collection} ${version}" \
-            --notes "Published by the AI Primitives Hub blueprint CI." \
-            "out/dist/$zip" "out/dist/$manifest"
+            --notes-file out/release-notes.md \
+            "out/dist/$zip" "out/dist/$manifest" out/provenance.sigstore.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  client:
+    needs: [build, publish]
+    if: ${{ inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+      ZIP: ${{ needs.build.outputs.zip }}
+      MANIFEST: ${{ needs.build.outputs.manifest }}
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - name: Download published release and verify both subjects
+        run: |
+          set -euo pipefail
+          mkdir download
+          zip_name="$(basename "$ZIP")"
+          manifest_name="$(basename "$MANIFEST")"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir download \
+            --pattern "$zip_name" --pattern "$manifest_name" --pattern provenance.sigstore.json
+          for asset in "$zip_name" "$manifest_name"; do
+            gh attestation verify "download/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle download/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
+          cp "download/$zip_name" download/modified.zip
+          printf 'changed' >> download/modified.zip
+          if gh attestation verify download/modified.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle download/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners > /dev/null 2>&1; then
+            echo "::error::Modified ZIP unexpectedly verified."
+            exit 1
+          fi
+          {
+            echo "## Attested synthetic release"
+            echo "Downloaded and verified both assets in release $RELEASE_TAG."
+            echo "A modified ZIP was rejected."
+            echo "See the release notes for independent client verification commands."
+          } >> "$GITHUB_STEP_SUMMARY"
