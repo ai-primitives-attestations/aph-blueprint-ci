@@ -98,6 +98,42 @@ evaluation attestations out of this workflow until there is a concrete
 consumer requirement. The existing npm audit reports eight moderate findings;
 an SBOM exposes composition but does not remediate or waive them.
 
+## Observed qualification results
+
+The [final hosted run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/51994035116)
+passed validation, build, signing, server gate, publication, client verification
+and plugin packaging checks with blueprint `v0.2.4`. Its
+[synthetic release](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.3)
+is immutable and has a verified native GitHub release attestation.
+
+- The bundle SBOM describes 26 packaged files; the npm toolchain document lists
+  135 packages and no file inventory. Both downloaded documents passed the
+  official SPDX 2.3 JSON schema in a separate local check.
+- The server and client verified four provenance subjects and the ZIP's
+  versioned SPDX attestation. They required its signed predicate to equal the
+  released SBOM and checked the SBOM against the ZIP.
+- The client verified all six assets against GitHub's native release
+  attestation. A local modified ZIP with the original asset filename was
+  rejected because its SHA-256 was absent from that attestation.
+- The old `all-primitives-v1.0.0` release remained mutable. The intermediate
+  `1.0.1` and `1.0.2` immutable test releases remain available; they were not
+  overwritten or deleted.
+
+Failed attempts are part of the evidence: the unversioned SPDX predicate
+failed the gate before publication; the administration-only settings probe
+failed before creating a release; immediate native-attestation checks failed
+after successful publication; an initial helper wiring error also left the
+publisher using an immediate check. A mock of the actual publisher shell then
+verified the corrected bounded wait, followed by the successful hosted run.
+No failed run should be described as successful merely because it published
+an asset.
+
+Local tests cover altered/missing SBOM file records, altered ZIP contents,
+unsafe paths and symlinks, transient native-attestation availability, immediate
+failure for other errors, and exhaustion of the bounded wait. These are
+prototype checks, not evidence of independent administration, complete content
+safety or regulatory compliance.
+
 ## Checking for blueprint updates
 
 The scaffold script [`scripts/check-blueprint.mjs`](scripts/check-blueprint.mjs)
