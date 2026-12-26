@@ -33,11 +33,17 @@ The reusable workflow runs these stages:
     downloads the release and repeats verification.
 
 With `immutable-release: true`, repository release immutability must already be
-enabled. The publisher checks the setting before creating the draft and
-verifies GitHub's native release attestation after publication. The client
+enabled by an administrator. The publisher verifies the resulting release is
+immutable and verifies GitHub's native attestation after publication. The client
 verifies all six release assets and rejects a modified ZIP using both the
 workflow provenance and the native release attestation. Immutability affects
 future releases, not existing mutable releases.
+The workflow token cannot read the administration-only immutability settings
+endpoint (the hosted probe returned HTTP 403). It therefore does not preflight
+that setting. Misconfiguration is detected after publication and fails the
+workflow, but cannot undo a release already published. Configure and verify
+the setting administratively before dispatch; no administration credential is
+passed to the workflow.
 
 Publishing requires `attest: true`. Pull requests do not create attestations or
 releases. The caller must grant `contents: write`, `attestations: write` and

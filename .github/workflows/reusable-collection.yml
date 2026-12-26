@@ -307,9 +307,6 @@ jobs:
         id: release
         run: |
           set -euo pipefail
-          if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
-            gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled' | grep -qx true
-          fi
           test -f out/server-gate.json
           python3 -c 'import json; import sys; sys.exit(0 if json.load(open("out/server-gate.json"))["accepted"] is True else 1)'
           version="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["version"])')"
@@ -360,6 +357,7 @@ jobs:
             out/dist/toolchain.spdx.json out/provenance.sigstore.json out/sbom.sigstore.json
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
           if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable' | grep -qx true
             gh release verify "$tag" --repo "$GITHUB_REPOSITORY"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
