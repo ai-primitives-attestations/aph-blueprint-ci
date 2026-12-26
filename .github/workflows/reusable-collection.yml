@@ -346,7 +346,7 @@ jobs:
           GitHub also generates a native release attestation on publication:
 
           \`\`\`sh
-          bash .blueprint/scripts/verify-release.sh "$tag" "$GITHUB_REPOSITORY"
+          gh release verify "$tag" --repo "$GITHUB_REPOSITORY"
           gh release verify-asset "$tag" "\$ASSET" --repo "$GITHUB_REPOSITORY"
           \`\`\`
 
@@ -364,7 +364,7 @@ jobs:
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
           if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
             gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable' | grep -qx true
-            gh release verify "$tag" --repo "$GITHUB_REPOSITORY"
+            bash .blueprint/scripts/verify-release.sh "$tag" "$GITHUB_REPOSITORY"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
