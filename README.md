@@ -169,7 +169,7 @@ safety or regulatory compliance.
 
 ### Convention discovery and pinned-wrapper qualification
 
-The latest [two-collection signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52101516852)
+An earlier [two-collection signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52101516852)
 passed with [blueprint v0.3.0](https://github.com/ai-primitives-attestations/aph-blueprint-ci/releases/tag/v0.3.0).
 The caller supplied neither a manifest nor a folder override. Discovery found
 both collections, and the nested workers built, attested, gated, published and
@@ -188,6 +188,12 @@ rejected. The [discovery playbook](docs/collection-discovery-playbook.md#public-
 records exact pins, hosted test/preview evidence, signer changes and limits.
 The two real example wrappers remain unchanged and are not approved for
 redistribution by this synthetic test. No TUF authority was enabled or modified.
+
+The later [v0.4.1 signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52170822775)
+also passed with informational scans and verified scanner-build evidence for
+both collections. The [scan playbook](docs/security-scan-playbook.md) records
+the preceding failed run, the follow-up verification and the limits of the
+current GitHub-hosted runner policy.
 
 ## Standalone TUF approval-policy qualification
 

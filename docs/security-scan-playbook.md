@@ -97,6 +97,40 @@ independent proof of scanner execution, content safety, or a SLSA level.
 Independent consumers must obtain expected source/workflow pins and scanner
 policy from trusted channels, and must review status, coverage and findings.
 
+## Runner trust and self-hosted adoption
+
+This prototype uses GitHub-hosted runners and requires
+`--deny-self-hosted-runners` in its server gate, client verification, release
+instructions and synthetic TUF verifier. The flag rejects attestations signed
+on self-hosted runners; it is a policy choice, not a prerequisite for creating
+an attestation. A GitHub Actions job on a self-hosted runner can generate
+attestations when the required GitHub, OIDC and service access is available.
+See the [GitHub CLI reference](https://cli.github.com/manual/gh_attestation_verify)
+and [GitHub's attestation guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+
+The flag concerns the attestation's signing job. Here the build and scan run
+in a different job, so passing the flag does **not** by itself prove that the
+build or scanner ran on a GitHub-hosted or otherwise trustworthy runner.
+Likewise, a signed claim does not prove the runner image, isolation or absence
+of compromise. The separate GitHub-hosted check on the *upstream scanner
+package build* is a different policy from the collection's runner policy.
+
+Internal adoption on self-hosted runners needs a deliberate, tested policy,
+not simply deletion of this flag: retain independently trusted signer,
+source and digest pins; restrict runner groups and workflow access; use
+isolated, ephemeral runners and controlled, maintained images; and establish
+independently verifiable runner/build evidence where required. Runner labels
+or a predicate asserted by the same job are not independent proof. Test the
+complete build, signing, server and client flow on the actual infrastructure,
+including rejection cases, before claiming any particular assurance or SLSA
+level. This prototype has not done that, and its runner selection is not yet
+configurable.
+
+On GitHub.com, public-repository attestations use the public Sigstore
+transparency log; private-repository attestations use GitHub's Sigstore
+instance without that public log. Runner ownership does not change this
+distinction. See [GitHub's attestation overview](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
+
 ## Qualification
 
 Run focused tests against the example's declared CLI:
@@ -141,5 +175,22 @@ change the failed outcome of the original hosted run.
 
 The retry helper now also recognizes the exact new message for the expected
 tag/repository; unrelated errors still fail immediately and the wait remains
-bounded. This correction and executable-path binding require their own hosted
-release qualification.
+bounded.
+
+### v0.4.1 hosted qualification
+
+The [blueprint tests](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52166198792)
+and [two-collection preview](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52170613431)
+passed. Both preview scans were complete, with verified scanner build evidence
+and executable-entry-point bindings.
+
+The [signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52170822775)
+passed both build, attestation, server gate, immutable publication and
+fresh-download client paths, plus plugin and vendored-resource checks. Both
+[all-primitives-v1.0.6](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.6)
+and [vendored-fixture-v1.0.6](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/vendored-fixture-v1.0.6)
+have eleven assets and report complete scans and verified scanner builds.
+Separate local fresh-download verification checked each native asset, four
+provenance subjects, signed SBOM and scan predicates, ZIP inventory, scan
+digests and the executable binding. This qualifies the hosted path only; no
+self-hosted execution or SLSA level was verified.
