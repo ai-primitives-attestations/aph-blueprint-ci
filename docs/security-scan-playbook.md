@@ -57,7 +57,8 @@ checks; independently validate the embedded evidence when needed.
 
 ## Scanner build and Git signatures
 
-Before scanning, the workflow attempts to verify the installed
+Before scanning, the workflow attempts to verify the invoked executable
+against the CLI package's declared entry point, then verifies the installed
 `@ai-primitives-hub/{cli,core,app,infra}` package trees against their
 SHA-512-locked public npm tarballs. In an isolated temporary npm project
 containing only those four package identities, `npm audit signatures --json
@@ -75,6 +76,10 @@ its digest and the signed npm provenance bundles are retained in the scanner
 build evidence. The commit payload, which contains author identity fields, is
 not copied into release assets. Consumers may fetch the public commit and
 independently verify it with their own trusted key policy.
+
+The initial v0.4.0 qualification below verified package trees but did not yet
+bind the invoked executable path to the CLI entry point. That additional check
+is present in the subsequent implementation and is not retroactive.
 
 The evidence's `verified` status describes these specific checks, not all
 dependencies, an independent rebuild, or a scanner safety certification.
@@ -108,3 +113,33 @@ compare installed package bytes to the signed tarball, verify the real
 scanner provenance and Git signature, and reject a wrong workflow identity.
 The hosted workflow runs the same tests. Hosted signed-release verification
 must be qualified separately before treating it as demonstrated.
+
+### v0.4.0 qualification and observed failure
+
+The [hosted tests](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52159102517)
+and [two-collection preview](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52159126265)
+passed. Both preview scans completed and reported verified scanner-build
+evidence. The scanner was CLI 0.2.3 / security scanner 1.1.2; its four signed
+APH packages identified source commit `85227640207c48494b980f98bab5b138b7c4a1f0`.
+
+The [signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52165298732)
+**failed overall** after both server gates and both immutable releases had
+passed creation. The vendored release's hosted client passed, but the
+all-primitives publisher received `no attestations found for release ...`
+before the native release attestation appeared. The existing bounded retry
+only recognized the older `no attestations for tag ...` wording, so its client
+and the downstream plugin/vendored checks were skipped.
+
+Both [all-primitives-v1.0.5](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.5)
+and [vendored-fixture-v1.0.5](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/vendored-fixture-v1.0.5)
+have eleven immutable assets. Separate local fresh-download clients later
+verified all native memberships, four provenance subjects, both signed
+predicates, report/build-evidence bindings and ZIP composition. An altered
+report failed both digest binding and native membership; altered scan
+predicate and build evidence were rejected. These later successes do not
+change the failed outcome of the original hosted run.
+
+The retry helper now also recognizes the exact new message for the expected
+tag/repository; unrelated errors still fail immediately and the wait remains
+bounded. This correction and executable-path binding require their own hosted
+release qualification.

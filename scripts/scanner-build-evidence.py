@@ -130,10 +130,22 @@ def verify_git(commit, directory):
     }
 
 
-def collect(root, lockfile):
+def collect(root, lockfile, executable=None):
     stage = "lockfile"
     try:
         lock = json.loads(lockfile.read_text(encoding="utf-8"))
+        stage = "scanner executable"
+        cli_root = root / "node_modules/@ai-primitives-hub/cli"
+        manifest = json.loads((cli_root / "package.json").read_text(encoding="utf-8"))
+        declared = manifest["bin"]
+        if isinstance(declared, dict):
+            declared = declared["ai-primitives-hub"]
+        entrypoint = (cli_root / declared).resolve(strict=True)
+        if not entrypoint.is_relative_to(cli_root.resolve(strict=True)):
+            raise ValueError("scanner executable escapes its package")
+        invoked = (executable or root / "node_modules/.bin/ai-primitives-hub").resolve(strict=True)
+        if invoked != entrypoint:
+            raise ValueError("invoked scanner differs from the package entry point")
         with tempfile.TemporaryDirectory(prefix="aph-scanner-provenance-") as name:
             temporary = Path(name)
             npm_env = {
@@ -242,6 +254,10 @@ def collect(root, lockfile):
                 "npmVerification": "npm audit signatures --json --include-attestations",
                 "buildIdentity": WORKFLOW_IDENTITY,
                 "oidcIssuer": OIDC_ISSUER,
+                "executable": {
+                    "packagePath": entrypoint.relative_to(cli_root.resolve()).as_posix(),
+                    "sha256": hashlib.sha256(entrypoint.read_bytes()).hexdigest(),
+                },
                 "packages": list(checked.values()),
                 "git": git,
                 "limitations": "Four APH package trees checked; other transitive dependencies are not covered by this evidence.",

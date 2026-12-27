@@ -373,12 +373,15 @@ jobs:
             out/dist/toolchain.spdx.json out/provenance.sigstore.json out/sbom.sigstore.json)
           if [[ "$SECURITY_SCAN" == "true" ]]; then
             status="$(jq -r .status out/dist/security-scan-predicate.json)"
+            scanner_build_status="$(jq -r .scannerBuildEvidence.status out/dist/security-scan-predicate.json)"
             cat >> out/release-notes.md <<EOF
 
           Informational static scan status: **$status**. Findings and scan failure
           do not block release. Read security-scan.md and security-scan.json;
           an incomplete or failed scan is not a clean result. The scanner only
           covers supported files and does not prove runtime safety.
+          Scanner build evidence status: **$scanner_build_status**; see
+          scanner-build-evidence.json for the verified scope and limitations.
 
           Verify the ZIP's scan attestation and compare its predicate to the
           downloaded predicate, then compare the report SHA-256 values recorded

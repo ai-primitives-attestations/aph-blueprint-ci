@@ -7,11 +7,13 @@ on:
       - .github/workflows/collection-discovery.yml
       - scripts/discover-collections.mjs
       - scripts/inventory.py
+      - scripts/verify-release.sh
       - scripts/security-scan.py
       - scripts/scanner-build-evidence.py
       - scripts/bundle-sbom.py
       - tests/discover-collections.test.cjs
       - tests/test_vendored_collection.py
+      - tests/verify-release.test.cjs
       - tests/test_security_scan.py
       - tests/test_scanner_build_evidence.py
       - fixtures/vendor-source/**
@@ -22,11 +24,13 @@ on:
       - .github/workflows/collection-discovery.yml
       - scripts/discover-collections.mjs
       - scripts/inventory.py
+      - scripts/verify-release.sh
       - scripts/security-scan.py
       - scripts/scanner-build-evidence.py
       - scripts/bundle-sbom.py
       - tests/discover-collections.test.cjs
       - tests/test_vendored_collection.py
+      - tests/verify-release.test.cjs
       - tests/test_security_scan.py
       - tests/test_scanner_build_evidence.py
       - fixtures/vendor-source/**
@@ -61,6 +65,7 @@ jobs:
         run: |
           mkdir -p out/discovery-tests
           node --test tests/discover-collections.test.cjs 2>&1 | tee out/discovery-tests/discovery.log
+          node --test tests/verify-release.test.cjs 2>&1 | tee out/discovery-tests/release-verification.log
           python3 -m unittest discover -s tests -p test_vendored_collection.py -v 2>&1 \
             | tee out/discovery-tests/vendored.log
           python3 -m unittest discover -s tests -p test_security_scan.py -v 2>&1 \

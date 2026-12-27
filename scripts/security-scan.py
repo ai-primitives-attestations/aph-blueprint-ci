@@ -36,7 +36,7 @@ def scan(archive, dist, cli, lockfile, timeout):
             raise ValueError(f"refusing to overwrite scan report: {path}")
 
     started = datetime.now(timezone.utc).isoformat()
-    build_evidence = scanner_build.collect(Path.cwd(), lockfile)
+    build_evidence = scanner_build.collect(Path.cwd(), lockfile, cli)
     build_path.write_text(json.dumps(build_evidence, indent=2) + "\n", encoding="utf-8")
     command = [
         "security", "scan", "<bundle-root>", "--ci", "--ignore-trust", "none",

@@ -67,8 +67,9 @@ every transitive dependency or make the scanner independently trusted.
 With `immutable-release: true`, repository release immutability must already be
 enabled by an administrator. The publisher verifies the resulting release is
 immutable and verifies GitHub's native attestation after publication. The client
-verifies all six release assets and rejects a modified ZIP using both the
-workflow provenance and the native release attestation. Immutability affects
+verifies all six base release assets (eleven with scanning enabled) and rejects
+a modified ZIP using both the workflow provenance and the native release
+attestation. Immutability affects
 future releases, not existing mutable releases.
 The workflow token cannot read the administration-only immutability settings
 endpoint (the hosted probe returned HTTP 403). It therefore does not preflight
@@ -80,7 +81,7 @@ Native attestations can appear asynchronously after publication. The first
 immutable test release was successfully published, but its immediate native
 verification reported no attestation; a later check verified it. The helper
 [`scripts/verify-release.sh`](scripts/verify-release.sh) waits up to 12 attempts
-only for that specific missing-attestation response. Signature, identity and
+only for recognized missing-attestation responses. Signature, identity and
 other errors fail immediately; continued absence fails after the bounded wait.
 
 Publishing requires `attest: true`. Pull requests do not create attestations or

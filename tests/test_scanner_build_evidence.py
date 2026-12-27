@@ -57,8 +57,12 @@ class ScannerBuildEvidenceTest(unittest.TestCase):
         result = scanner.collect(root, root / "package-lock.json")
         self.assertEqual(result["status"], "verified", result)
         self.assertEqual(len(result["packages"]), 4)
+        self.assertEqual(result["executable"]["packagePath"], "bin/ai-primitives-hub.js")
         self.assertTrue(result["git"]["signature"].startswith("-----BEGIN PGP SIGNATURE-----"))
         self.assertEqual(result["git"]["signingKeyFingerprint"], scanner.GITHUB_KEY)
+        untrusted_executable = scanner.collect(root, root / "package-lock.json", Path("/usr/bin/env"))
+        self.assertEqual(untrusted_executable["status"], "unverified")
+        self.assertEqual(untrusted_executable["stage"], "scanner executable")
         npm_root = Path(subprocess.check_output(["npm", "root", "-g"], text=True).strip())
         verifier = (
             "const fs=require('fs');const s=require(process.argv[1]);"
