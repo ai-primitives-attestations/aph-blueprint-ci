@@ -14,6 +14,11 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("bundle_sbom", Path(__file__).with_name("bundle-sbom.py"))
 bundle_sbom = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bundle_sbom)
+scanner_spec = importlib.util.spec_from_file_location(
+    "scanner_build_evidence", Path(__file__).with_name("scanner-build-evidence.py")
+)
+scanner_build = importlib.util.module_from_spec(scanner_spec)
+scanner_spec.loader.exec_module(scanner_build)
 
 REPORTS = ("security-scan.json", "security-scan.md")
 
@@ -25,11 +30,14 @@ def digest(path):
 def scan(archive, dist, cli, lockfile, timeout):
     dist.mkdir(parents=True, exist_ok=True)
     paths = [dist / name for name in REPORTS]
-    for path in paths:
+    build_path = dist / "scanner-build-evidence.json"
+    for path in [*paths, build_path]:
         if path.exists():
             raise ValueError(f"refusing to overwrite scan report: {path}")
 
     started = datetime.now(timezone.utc).isoformat()
+    build_evidence = scanner_build.collect(Path.cwd(), lockfile)
+    build_path.write_text(json.dumps(build_evidence, indent=2) + "\n", encoding="utf-8")
     command = [
         "security", "scan", "<bundle-root>", "--ci", "--ignore-trust", "none",
         "--include-doc-files", "--allow-empty", "--quiet",
@@ -120,6 +128,11 @@ def scan(archive, dist, cli, lockfile, timeout):
             "compatibility": report.get("compatibility") if isinstance(report, dict) else None,
         },
         "lockfileSha256": digest(lockfile),
+        "scannerBuildEvidence": {
+            "name": build_path.name,
+            "sha256": digest(build_path),
+            "status": build_evidence["status"],
+        },
         "startedAt": started,
         "finishedAt": datetime.now(timezone.utc).isoformat(),
         "reports": {path.name: {"sha256": digest(path)} for path in paths},
@@ -139,6 +152,13 @@ def verify(archive, dist):
     for name in REPORTS:
         if predicate["reports"][name] != {"sha256": digest(dist / name)}:
             raise ValueError(f"security scan report digest mismatch: {name}")
+    build_record = predicate.get("scannerBuildEvidence", {})
+    build_path = dist / "scanner-build-evidence.json"
+    build_evidence = json.loads(build_path.read_text(encoding="utf-8"))
+    if build_record != {
+        "name": build_path.name, "sha256": digest(build_path), "status": build_evidence.get("status")
+    } or build_evidence.get("status") not in ("verified", "unverified"):
+        raise ValueError("scanner build evidence digest or status mismatch")
     if predicate["status"] == "complete":
         report = json.loads((dist / REPORTS[0]).read_text(encoding="utf-8"))
         exit_code = predicate.get("exitCode")

@@ -57,6 +57,13 @@ tampered or unverifiable evidence still fail the existing integrity gate.
 The [scan playbook](docs/security-scan-playbook.md) documents exact scope,
 metadata, release assets, client verification and limitations.
 
+The scan also records verified npm build provenance and the source Git
+signature for the installed APH scanner packages when available. It compares
+their installed bytes with locked tarballs and checks the expected build
+identity and pinned GitHub signing key. An unavailable or unverified scanner
+build is explicitly reported and remains nonblocking; this does not verify
+every transitive dependency or make the scanner independently trusted.
+
 With `immutable-release: true`, repository release immutability must already be
 enabled by an administrator. The publisher verifies the resulting release is
 immutable and verifies GitHub's native attestation after publication. The client

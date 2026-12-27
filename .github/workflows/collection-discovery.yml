@@ -8,10 +8,12 @@ on:
       - scripts/discover-collections.mjs
       - scripts/inventory.py
       - scripts/security-scan.py
+      - scripts/scanner-build-evidence.py
       - scripts/bundle-sbom.py
       - tests/discover-collections.test.cjs
       - tests/test_vendored_collection.py
       - tests/test_security_scan.py
+      - tests/test_scanner_build_evidence.py
       - fixtures/vendor-source/**
   push:
     branches: [main]
@@ -21,10 +23,12 @@ on:
       - scripts/discover-collections.mjs
       - scripts/inventory.py
       - scripts/security-scan.py
+      - scripts/scanner-build-evidence.py
       - scripts/bundle-sbom.py
       - tests/discover-collections.test.cjs
       - tests/test_vendored_collection.py
       - tests/test_security_scan.py
+      - tests/test_scanner_build_evidence.py
       - fixtures/vendor-source/**
   workflow_dispatch:
 
@@ -61,6 +65,8 @@ jobs:
             | tee out/discovery-tests/vendored.log
           python3 -m unittest discover -s tests -p test_security_scan.py -v 2>&1 \
             | tee out/discovery-tests/security-scan.log
+          python3 -m unittest discover -s tests -p test_scanner_build_evidence.py -v 2>&1 \
+            | tee out/discovery-tests/scanner-build.log
           {
             echo '## Collection discovery qualification'
             echo 'Conventional discovery, folder/file overrides and isolated artifact names passed.'

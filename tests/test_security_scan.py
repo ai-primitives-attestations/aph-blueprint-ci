@@ -67,6 +67,11 @@ class SecurityScanTest(unittest.TestCase):
         self.assertEqual(self.predicate()["status"], "complete")
         self.assertEqual(self.predicate()["exitCode"], 1)
         self.assertEqual(self.verify().returncode, 0)
+        build_path = self.dist / "scanner-build-evidence.json"
+        original_build = build_path.read_bytes()
+        build_path.write_text('{"status":"verified"}\n')
+        self.assertNotEqual(self.verify().returncode, 0)
+        build_path.write_bytes(original_build)
         (self.dist / "security-scan.md").write_text("modified\n")
         self.assertNotEqual(self.verify().returncode, 0)
 
