@@ -19,9 +19,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--collection", required=True)
+    parser.add_argument("--collection-id")
+    parser.add_argument("--build-metadata", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
+    if args.build_metadata and not args.collection_id:
+        parser.error("--collection-id is required with --build-metadata")
 
     assets = {
         path.relative_to(args.dist).as_posix(): {
@@ -36,9 +40,17 @@ def main():
     if len(zip_assets) != 1 or len(manifest_assets) != 1:
         raise ValueError("bundle output must contain exactly one ZIP and manifest")
 
-    collection_id = Path(args.collection).stem
-    if collection_id.endswith(".collection"):
-        collection_id = collection_id[: -len(".collection")]
+    collection_id = args.collection_id
+    if args.build_metadata:
+        metadata = json.loads(args.build_metadata.read_text(encoding="utf-8"))
+        if (metadata.get("status") not in ("ok", "warning") or metadata.get("command") != "bundle.build"
+                or metadata.get("data", {}).get("collectionId") != collection_id
+                or metadata.get("data", {}).get("version") != args.version):
+            raise ValueError("committed build identity differs from discovered collection")
+    if collection_id is None:
+        collection_id = Path(args.collection).stem
+        if collection_id.endswith(".collection"):
+            collection_id = collection_id[: -len(".collection")]
     report = {
         "experiment": "APH-Blueprint",
         "collection": args.collection,

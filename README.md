@@ -8,9 +8,8 @@ explicit opt-in inputs. Public GitHub attestations can create permanent public
 transparency records; their subject and workflow metadata are public.
 
 The workflow requires Node.js 24 and a lockfile-pinned
-`@ai-primitives-hub/cli`. The caller's `validate` and `build` npm scripts must
-run `ai-primitives-hub collection validate` and `ai-primitives-hub bundle
-build`, respectively.
+`@ai-primitives-hub/cli` (qualified here at 0.2.3). It invokes the installed CLI
+directly, so collection-specific npm scripts cannot override discovery.
 
 ## Workflow
 
@@ -18,7 +17,8 @@ The reusable workflow runs these stages:
 
 1. Checkout the collection and exact blueprint ref.
 2. Install pinned collection tooling.
-3. Validate collection schemas, item paths and primitive files.
+3. Discover all conventional collection manifests and validate their schemas,
+   item paths and primitive files.
 4. Build a versioned bundle and deployment manifest.
 5. Record exact SHA-256 inventory metadata.
 6. Generate a packaged-file SPDX 2.3 SBOM and a separate npm toolchain SBOM.
@@ -31,6 +31,14 @@ The reusable workflow runs these stages:
 10. On an explicit `workflow_dispatch` from `main`, stage a draft with all assets
     and publish only when attestation and the gate succeed. A separate job
     downloads the release and repeats verification.
+
+Selection defaults to all `collections/**/*.collection.yml` manifests.
+`collections-folder` overrides that convention; `collection-file` remains an
+optional single selector. Each discovered collection has an isolated worker
+and, for multiple collections, suffixed artifacts. Submodules are initialized
+at committed gitlinks before validation/build. See the
+[discovery playbook](docs/collection-discovery-playbook.md) for overrides,
+licensing responsibilities, test reproduction and signer-identity changes.
 
 With `immutable-release: true`, repository release immutability must already be
 enabled by an administrator. The publisher verifies the resulting release is

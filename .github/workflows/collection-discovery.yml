@@ -1,0 +1,67 @@
+name: Collection discovery qualification
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/reusable-collection*.yml
+      - .github/workflows/collection-discovery.yml
+      - scripts/discover-collections.mjs
+      - scripts/inventory.py
+      - tests/discover-collections.test.cjs
+      - tests/test_vendored_collection.py
+      - fixtures/vendor-source/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/reusable-collection*.yml
+      - .github/workflows/collection-discovery.yml
+      - scripts/discover-collections.mjs
+      - scripts/inventory.py
+      - tests/discover-collections.test.cjs
+      - tests/test_vendored_collection.py
+      - fixtures/vendor-source/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-example-all-primitives
+          ref: 74bdf0566f95c15286dc27ad9b9042c0ac36f7b0
+          path: .example
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Install declared CLI fixture dependency
+        run: npm ci --prefix .example
+      - name: Qualify discovery and committed submodule packaging
+        env:
+          APH_CLI: ${{ github.workspace }}/.example/node_modules/.bin/ai-primitives-hub
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          mkdir -p out/discovery-tests
+          node --test tests/discover-collections.test.cjs 2>&1 | tee out/discovery-tests/discovery.log
+          python3 -m unittest discover -s tests -p test_vendored_collection.py -v 2>&1 \
+            | tee out/discovery-tests/vendored.log
+          {
+            echo '## Collection discovery qualification'
+            echo 'Conventional discovery, folder/file overrides and isolated artifact names passed.'
+            echo 'Actual CLI tests packaged pinned synthetic submodule bytes/resources/license, rejected missing commits and rejected mismatched validation checkouts.'
+            echo 'The real third-party examples were not modified, redistributed or executed.'
+            echo 'Usage and trust limits: [collection discovery playbook](https://github.com/ai-primitives-attestations/aph-blueprint-ci/blob/main/docs/collection-discovery-playbook.md).'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: collection-discovery-tests
+          path: out/discovery-tests
+          if-no-files-found: error

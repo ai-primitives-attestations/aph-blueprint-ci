@@ -1,0 +1,432 @@
+name: AI Primitives Hub collection worker
+
+on:
+  workflow_call:
+    inputs:
+      collection-file:
+        required: true
+        type: string
+      collection-id:
+        required: true
+        type: string
+      artifact-suffix:
+        required: false
+        default: ""
+        type: string
+      blueprint-ref:
+        required: true
+        type: string
+      bundle-version:
+        required: false
+        default: "1.0.0"
+        type: string
+      publish:
+        required: false
+        default: false
+        type: boolean
+      attest:
+        required: false
+        default: false
+        type: boolean
+      immutable-release:
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      zip: ${{ steps.files.outputs.zip }}
+      manifest: ${{ steps.files.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Install pinned collection tooling
+        run: |
+          set -euo pipefail
+          npm ci
+      - name: Build governed bundle
+        env:
+          VERSION_OVERRIDE: ${{ inputs.bundle-version }}
+          COLLECTION_FILE: ${{ inputs.collection-file }}
+          COLLECTION_ID: ${{ inputs.collection-id }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/dist
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            version="$VERSION_OVERRIDE"
+          else
+            version="1.0.0"
+          fi
+          echo "Building $COLLECTION_FILE at $version"
+          ./node_modules/.bin/ai-primitives-hub bundle build \
+            --collection-file "$COLLECTION_FILE" \
+            --version "$version" \
+            --out-dir out/dist -o json > out/build.json
+          zip="$(python3 -c 'from pathlib import Path; paths=list(Path("out/dist").rglob("*.zip")); assert len(paths)==1; print(paths[0])')"
+          python3 .blueprint/scripts/bundle-sbom.py \
+            --archive "$zip" --output out/dist/bundle.spdx.json
+          npm sbom --sbom-format spdx --package-lock-only > out/dist/toolchain.spdx.json
+          python3 .blueprint/scripts/inventory.py \
+            --dist out/dist \
+            --collection "$COLLECTION_FILE" \
+            --collection-id "$COLLECTION_ID" \
+            --build-metadata out/build.json \
+            --version "$version" \
+            --report out/evidence.json
+      - name: Identify release assets
+        id: files
+        run: |
+          set -euo pipefail
+          zip="$(python3 -c 'import json; d=json.load(open("out/evidence.json")); print(d["zip_asset"])')"
+          manifest="$(python3 -c 'import json; d=json.load(open("out/evidence.json")); print(d["manifest_asset"])')"
+          test -f "out/dist/$zip"
+          test -f "out/dist/$manifest"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-evidence${{ inputs.artifact-suffix }}
+          path: |
+            out/dist/
+            out/evidence.json
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence${{ inputs.artifact-suffix }}
+          path: out
+      - name: Attest bundle and manifest
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/dist/${{ needs.build.outputs.zip }}
+            out/dist/${{ needs.build.outputs.manifest }}
+            out/dist/bundle.spdx.json
+            out/dist/toolchain.spdx.json
+          show-summary: false
+      - name: Attest ZIP composition
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/dist/${{ needs.build.outputs.zip }}
+          sbom-path: out/dist/bundle.spdx.json
+          show-summary: false
+      - name: Preserve attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE_PATH: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE_PATH" out/provenance.sigstore.json
+          cp "$SBOM_BUNDLE_PATH" out/sbom.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-attestation${{ inputs.artifact-suffix }}
+          path: |
+            out/provenance.sigstore.json
+            out/sbom.sigstore.json
+          if-no-files-found: error
+
+  gate:
+    needs: [build, attest]
+    if: ${{ always() && needs.build.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence${{ inputs.artifact-suffix }}
+          path: out
+      - name: Require an attested, explicitly dispatched release
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          ATTEST: ${{ inputs.attest }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == "true" ]] && \
+             [[ "$ATTEST" != "true" || "$GITHUB_EVENT_NAME" != "workflow_dispatch" || "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Publication requires attestation and a manual dispatch from main."
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+        with:
+          name: blueprint-attestation${{ inputs.artifact-suffix }}
+          path: out
+      - name: Verify attestation identity and subjects
+        if: ${{ inputs.attest && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+          ZIP: ${{ needs.build.outputs.zip }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          for asset in "$ZIP" "$MANIFEST" bundle.spdx.json toolchain.spdx.json; do
+            gh attestation verify "out/dist/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle out/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
+          gh attestation verify "out/dist/$ZIP" \
+            --repo "$GITHUB_REPOSITORY" --bundle out/sbom.sigstore.json \
+            --predicate-type https://spdx.dev/Document/v2.3 \
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+            --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" --deny-self-hosted-runners \
+            --format json > out/sbom-verification.json
+          jq -e --slurpfile sbom out/dist/bundle.spdx.json \
+            'length > 0 and all(.[]; .verificationResult.statement.predicate == $sbom[0])' \
+            out/sbom-verification.json
+      - name: Enforce packaged-file SBOM policy
+        env:
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          python3 .blueprint/scripts/bundle-sbom.py \
+            --archive "out/dist/$ZIP" --output out/dist/bundle.spdx.json --verify
+      - name: Verify downloaded evidence
+        run: |
+          set -euo pipefail
+          python3 .blueprint/scripts/verify-evidence.py \
+            --dist out/dist \
+            --evidence out/evidence.json \
+            --report out/server-gate.json
+      - name: Summarize client verification
+        env:
+          ATTEST: ${{ inputs.attest }}
+          BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Collection evidence"
+            if [[ "$ATTEST" == "true" && "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+              echo "All four subjects and the ZIP SBOM attestation passed verification. Download the blueprint-evidence and blueprint-attestation artifacts and verify each asset:"
+              echo '```sh'
+              printf '%s\n' "gh attestation verify \"\$ASSET\" --repo $GITHUB_REPOSITORY --bundle provenance.sigstore.json --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml --signer-digest $BLUEPRINT_REF --source-digest $GITHUB_SHA --source-ref $GITHUB_REF --deny-self-hosted-runners"
+              echo '```'
+              echo "Obtain trusted source and workflow pins independently."
+            else
+              echo "Preview only: no attestation was created."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blueprint-gate${{ inputs.artifact-suffix }}
+          path: out/server-gate.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, gate]
+    if: ${{ inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+      IMMUTABLE_RELEASE: ${{ inputs.immutable-release }}
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-evidence${{ inputs.artifact-suffix }}
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-gate${{ inputs.artifact-suffix }}
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blueprint-attestation${{ inputs.artifact-suffix }}
+          path: out
+      - name: Publish only after gate passes
+        id: release
+        run: |
+          set -euo pipefail
+          test -f out/server-gate.json
+          python3 -c 'import json; import sys; sys.exit(0 if json.load(open("out/server-gate.json"))["accepted"] is True else 1)'
+          version="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["version"])')"
+          collection="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["collection_id"])')"
+          zip="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["zip_asset"])')"
+          manifest="$(python3 -c 'import json; print(json.load(open("out/evidence.json"))["manifest_asset"])')"
+          tag="${collection}-v${version}"
+          cat > out/release-notes.md <<EOF
+          Synthetic AI Primitives Hub collection release.
+
+          Verify each downloaded ZIP, deployment manifest and SPDX document with GitHub CLI:
+
+          \`\`\`sh
+          gh attestation verify "\$ASSET" --repo $GITHUB_REPOSITORY \\
+            --bundle provenance.sigstore.json \\
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \\
+            --signer-digest $BLUEPRINT_REF --source-digest $GITHUB_SHA \\
+            --source-ref $GITHUB_REF --deny-self-hosted-runners
+          \`\`\`
+
+          Set ASSET to each downloaded asset in turn.
+          The bundle SBOM inventories packaged files; the npm SBOM describes
+          build-tool dependencies, not installed primitive dependencies.
+          Obtain expected identity and source pins
+          through an independent policy channel; these notes are not that channel.
+          Provenance does not establish content safety or rollback protection.
+          EOF
+          if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
+            cat >> out/release-notes.md <<EOF
+
+          GitHub also generates a native release attestation on publication:
+
+          \`\`\`sh
+          gh release verify "$tag" --repo "$GITHUB_REPOSITORY"
+          gh release verify-asset "$tag" "\$ASSET" --repo "$GITHUB_REPOSITORY"
+          \`\`\`
+
+          This binds assets to the release and complements, not replaces,
+          workflow provenance. Release notes themselves are editable.
+          EOF
+          fi
+          gh release create "$tag" --draft \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "${collection} ${version}" \
+            --notes-file out/release-notes.md \
+            "out/dist/$zip" "out/dist/$manifest" out/dist/bundle.spdx.json \
+            out/dist/toolchain.spdx.json out/provenance.sigstore.json out/sbom.sigstore.json
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
+          if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable' | grep -qx true
+            bash .blueprint/scripts/verify-release.sh "$tag" "$GITHUB_REPOSITORY"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  client:
+    needs: [build, publish]
+    if: ${{ inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+      ZIP: ${{ needs.build.outputs.zip }}
+      MANIFEST: ${{ needs.build.outputs.manifest }}
+      RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+      IMMUTABLE_RELEASE: ${{ inputs.immutable-release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ai-primitives-attestations/aph-blueprint-ci
+          ref: ${{ inputs.blueprint-ref }}
+          path: .blueprint
+          persist-credentials: false
+      - name: Download published release and verify both subjects
+        run: |
+          set -euo pipefail
+          mkdir download
+          zip_name="$(basename "$ZIP")"
+          manifest_name="$(basename "$MANIFEST")"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir download \
+            --pattern "$zip_name" --pattern "$manifest_name" --pattern provenance.sigstore.json \
+            --pattern bundle.spdx.json --pattern toolchain.spdx.json --pattern sbom.sigstore.json
+          if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
+            bash .blueprint/scripts/verify-release.sh "$RELEASE_TAG" "$GITHUB_REPOSITORY"
+            for asset in "$zip_name" "$manifest_name" bundle.spdx.json toolchain.spdx.json provenance.sigstore.json sbom.sigstore.json; do
+              gh release verify-asset "$RELEASE_TAG" "download/$asset" --repo "$GITHUB_REPOSITORY"
+            done
+          fi
+          for asset in "$zip_name" "$manifest_name" bundle.spdx.json toolchain.spdx.json; do
+            gh attestation verify "download/$asset" \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle download/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners
+          done
+          gh attestation verify "download/$zip_name" \
+            --repo "$GITHUB_REPOSITORY" --bundle download/sbom.sigstore.json \
+            --predicate-type https://spdx.dev/Document/v2.3 \
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+            --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" --deny-self-hosted-runners \
+            --format json > download/sbom-verification.json
+          jq -e --slurpfile sbom download/bundle.spdx.json \
+            'length > 0 and all(.[]; .verificationResult.statement.predicate == $sbom[0])' \
+            download/sbom-verification.json
+          python3 .blueprint/scripts/bundle-sbom.py \
+            --archive "download/$zip_name" --output download/bundle.spdx.json --verify
+          cp "download/$zip_name" download/modified.zip
+          printf 'changed' >> download/modified.zip
+          if gh attestation verify download/modified.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --bundle download/provenance.sigstore.json \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+              --signer-digest "$BLUEPRINT_REF" \
+              --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners > /dev/null 2>&1; then
+            echo "::error::Modified ZIP unexpectedly verified."
+            exit 1
+          fi
+          if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
+            if gh release verify-asset "$RELEASE_TAG" download/modified.zip \
+                --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "::error::Modified ZIP unexpectedly matched the native release attestation."
+              exit 1
+            fi
+          fi
+          {
+            echo "## Attested synthetic release"
+            echo "Downloaded and verified provenance, SBOM content and release assets in $RELEASE_TAG."
+            echo "A modified ZIP was rejected."
+            echo "See the release notes for independent client verification commands."
+          } >> "$GITHUB_STEP_SUMMARY"
