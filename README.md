@@ -108,7 +108,7 @@ an SBOM exposes composition but does not remediate or waive them.
 
 ## Observed qualification results
 
-The [final hosted run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/51994035116)
+The [earlier single-collection hosted run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/51994035116)
 passed validation, build, signing, server gate, publication, client verification
 and plugin packaging checks with blueprint `v0.2.4`. Its
 [synthetic release](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.3)
@@ -141,6 +141,28 @@ unsafe paths and symlinks, transient native-attestation availability, immediate
 failure for other errors, and exhaustion of the bounded wait. These are
 prototype checks, not evidence of independent administration, complete content
 safety or regulatory compliance.
+
+### Convention discovery and pinned-wrapper qualification
+
+The latest [two-collection signed run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52101516852)
+passed with [blueprint v0.3.0](https://github.com/ai-primitives-attestations/aph-blueprint-ci/releases/tag/v0.3.0).
+The caller supplied neither a manifest nor a folder override. Discovery found
+both collections, and the nested workers built, attested, gated, published and
+freshly verified each independently.
+
+- [all-primitives-v1.0.4](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.4):
+  26 packaged files and a verified substantive plugin.
+- [vendored-fixture-v1.0.4](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/vendored-fixture-v1.0.4):
+  seven packaged files, with exact authored skill/checklist/MIT-license bytes
+  from a pinned cross-repository submodule and no unselected upstream files.
+
+Each release has six immutable assets and four verified provenance subjects.
+Hosted and separate local fresh-download clients checked native release
+membership, signed SBOM equality and ZIP composition; modified ZIPs were
+rejected. The [discovery playbook](docs/collection-discovery-playbook.md#public-end-to-end-qualification)
+records exact pins, hosted test/preview evidence, signer changes and limits.
+The two real example wrappers remain unchanged and are not approved for
+redistribution by this synthetic test. No TUF authority was enabled or modified.
 
 ## Standalone TUF approval-policy qualification
 

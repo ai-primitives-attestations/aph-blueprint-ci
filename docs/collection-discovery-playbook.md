@@ -123,3 +123,41 @@ Hosted tests use the same declared CLI and only authored MIT synthetic data.
 The two real example repositories were inspected read-only; their upstream
 content was neither executed nor redistributed. Those repositories' existing
 licenses and dependency versions are not qualified by this experiment.
+
+## Public end-to-end qualification
+
+Blueprint [v0.3.0](https://github.com/ai-primitives-attestations/aph-blueprint-ci/releases/tag/v0.3.0)
+pins `74f61dde35a6a0f7a4870c3fb1c4badc7d2e6be1`.
+The example caller omitted both selection inputs and used committed source
+`c905495701bbd57b14ec00535392cbbd6e690791`. Its authored fixture
+submodule also pins `74f61dde35a6a0f7a4870c3fb1c4badc7d2e6be1`.
+
+| Evidence | Observed result |
+| --- | --- |
+| [Hosted discovery tests](https://github.com/ai-primitives-attestations/aph-blueprint-ci/actions/runs/52100999769) | Six Node tests and three actual CLI/Git tests passed. |
+| [Two-collection preview](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52101302944) | Relative nested workers resolved from the pinned blueprint; both isolated builds/gates and both archive verifiers passed. Attestation/publication were skipped as intended. |
+| [Signed release run](https://github.com/ai-primitives-attestations/aph-example-all-primitives/actions/runs/52101516852) | Both workers passed signing, server gates, immutable publication and fresh-download client verification. |
+| [all-primitives-v1.0.4](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/all-primitives-v1.0.4) | Six immutable release assets; 26 packaged files; substantive plugin packaging/helper test passed. |
+| [vendored-fixture-v1.0.4](https://github.com/ai-primitives-attestations/aph-example-all-primitives/releases/tag/vendored-fixture-v1.0.4) | Six immutable release assets; seven packaged files; selected skill, checklist and MIT license matched the parent gitlink's Git objects byte-for-byte. |
+
+The recorded artifact set contains one shared validation artifact and two each
+of evidence, attestation and gate artifacts, with collection-ID suffixes.
+Both retained server reports accepted their own four asset digests.
+Each release's npm toolchain SBOM lists 135 packages, not primitive runtime
+dependencies.
+
+A separate local client freshly downloaded both releases and verified all six
+native asset memberships, all four provenance subjects with the worker/source
+pins above, signed SPDX predicate equality and exact SBOM-to-ZIP correspondence.
+Modified ZIPs retaining their original asset filenames were rejected by both
+provenance and native release verification. Local resource-check tests also
+rejected altered skill bytes and an unselected vendored file.
+
+The default maintenance checker recognized v0.3.0 and both matching caller pins.
+No TUF authority was activated or changed; existing synthetic policy fixtures
+remain historical qualifications, not approval of this new release.
+The fixture and producer share administration, so this is not independent
+upstream approval or an independent rebuild. Private-submodule credentials,
+large-repository sparse checkout and real third-party redistribution approval
+remain unqualified. Choose a new bundle version before another publishing
+dispatch: these two immutable tags cannot be reused.
