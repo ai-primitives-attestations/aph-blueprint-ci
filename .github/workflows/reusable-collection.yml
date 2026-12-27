@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      security-scan:
+        description: Include an informational static scan and signed scan evidence
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -102,3 +107,4 @@ jobs:
       publish: ${{ inputs.publish }}
       attest: ${{ inputs.attest }}
       immutable-release: ${{ inputs.immutable-release }}
+      security-scan: ${{ inputs.security-scan }}

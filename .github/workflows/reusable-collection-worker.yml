@@ -32,6 +32,10 @@ on:
         required: false
         default: false
         type: boolean
+      security-scan:
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -85,6 +89,14 @@ jobs:
           python3 .blueprint/scripts/bundle-sbom.py \
             --archive "$zip" --output out/dist/bundle.spdx.json
           npm sbom --sbom-format spdx --package-lock-only > out/dist/toolchain.spdx.json
+          if [[ "${{ inputs.security-scan }}" == "true" ]]; then
+            python3 .blueprint/scripts/security-scan.py --archive "$zip" --dist out/dist
+            {
+              echo "## Informational security scan"
+              printf 'Status: **%s**. Findings do not block release.\n' "$(jq -r .status out/dist/security-scan-predicate.json)"
+              echo "Reports are in the collection evidence artifact; a complete scan does not establish safety."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           python3 .blueprint/scripts/inventory.py \
             --dist out/dist \
             --collection "$COLLECTION_FILE" \
@@ -140,6 +152,15 @@ jobs:
           subject-path: out/dist/${{ needs.build.outputs.zip }}
           sbom-path: out/dist/bundle.spdx.json
           show-summary: false
+      - name: Attest informational scan
+        if: ${{ inputs.security-scan }}
+        id: scan
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/dist/${{ needs.build.outputs.zip }}
+          predicate-type: https://github.com/ai-primitives-attestations/aph-blueprint-ci/predicate/security-scan/v1
+          predicate-path: out/dist/security-scan-predicate.json
+          show-summary: false
       - name: Preserve attestation bundle
         env:
           BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
@@ -147,12 +168,16 @@ jobs:
         run: |
           cp "$BUNDLE_PATH" out/provenance.sigstore.json
           cp "$SBOM_BUNDLE_PATH" out/sbom.sigstore.json
+      - name: Preserve scan attestation
+        if: ${{ inputs.security-scan }}
+        env:
+          SCAN_BUNDLE_PATH: ${{ steps.scan.outputs.bundle-path }}
+        run: cp "$SCAN_BUNDLE_PATH" out/security-scan.sigstore.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blueprint-attestation${{ inputs.artifact-suffix }}
           path: |
-            out/provenance.sigstore.json
-            out/sbom.sigstore.json
+            out/*.sigstore.json
           if-no-files-found: error
 
   gate:
@@ -220,6 +245,29 @@ jobs:
           jq -e --slurpfile sbom out/dist/bundle.spdx.json \
             'length > 0 and all(.[]; .verificationResult.statement.predicate == $sbom[0])' \
             out/sbom-verification.json
+      - name: Verify signed scan evidence
+        if: ${{ inputs.security-scan && inputs.attest && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "out/dist/$ZIP" \
+            --repo "$GITHUB_REPOSITORY" --bundle out/security-scan.sigstore.json \
+            --predicate-type https://github.com/ai-primitives-attestations/aph-blueprint-ci/predicate/security-scan/v1 \
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+            --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" --deny-self-hosted-runners \
+            --format json > out/scan-verification.json
+          jq -e --slurpfile predicate out/dist/security-scan-predicate.json \
+            'length > 0 and all(.[]; .verificationResult.statement.predicate == $predicate[0])' \
+            out/scan-verification.json
+      - name: Check scan report and bundle bindings
+        if: ${{ inputs.security-scan }}
+        env:
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: python3 .blueprint/scripts/security-scan.py --archive "out/dist/$ZIP" --dist out/dist --verify
       - name: Enforce packaged-file SBOM policy
         env:
           ZIP: ${{ needs.build.outputs.zip }}
@@ -267,6 +315,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BLUEPRINT_REF: ${{ inputs.blueprint-ref }}
       IMMUTABLE_RELEASE: ${{ inputs.immutable-release }}
+      SECURITY_SCAN: ${{ inputs.security-scan }}
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
@@ -319,6 +368,38 @@ jobs:
           through an independent policy channel; these notes are not that channel.
           Provenance does not establish content safety or rollback protection.
           EOF
+          assets=("out/dist/$zip" "out/dist/$manifest" out/dist/bundle.spdx.json
+            out/dist/toolchain.spdx.json out/provenance.sigstore.json out/sbom.sigstore.json)
+          if [[ "$SECURITY_SCAN" == "true" ]]; then
+            status="$(jq -r .status out/dist/security-scan-predicate.json)"
+            cat >> out/release-notes.md <<EOF
+
+          Informational static scan status: **$status**. Findings and scan failure
+          do not block release. Read security-scan.md and security-scan.json;
+          an incomplete or failed scan is not a clean result. The scanner only
+          covers supported files and does not prove runtime safety.
+
+          Verify the ZIP's scan attestation and compare its predicate to the
+          downloaded predicate, then compare the report SHA-256 values recorded
+          in that predicate to the downloaded reports:
+
+          \`\`\`sh
+          ZIP="$(basename "$zip")"
+          gh attestation verify "\$ZIP" --repo "$GITHUB_REPOSITORY" \\
+            --bundle security-scan.sigstore.json \\
+            --predicate-type https://github.com/ai-primitives-attestations/aph-blueprint-ci/predicate/security-scan/v1 \\
+            --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \\
+            --signer-digest $BLUEPRINT_REF --source-digest $GITHUB_SHA \\
+            --source-ref $GITHUB_REF --deny-self-hosted-runners --format json > scan-verification.json
+          jq -e --slurpfile predicate security-scan-predicate.json \\
+            'length > 0 and all(.[]; .verificationResult.statement.predicate == \$predicate[0])' scan-verification.json
+          sha256sum security-scan.json security-scan.md
+          jq '.reports' security-scan-predicate.json
+          \`\`\`
+          EOF
+            assets+=(out/dist/security-scan.json out/dist/security-scan.md
+              out/dist/security-scan-predicate.json out/security-scan.sigstore.json)
+          fi
           if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
             cat >> out/release-notes.md <<EOF
 
@@ -338,8 +419,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "${collection} ${version}" \
             --notes-file out/release-notes.md \
-            "out/dist/$zip" "out/dist/$manifest" out/dist/bundle.spdx.json \
-            out/dist/toolchain.spdx.json out/provenance.sigstore.json out/sbom.sigstore.json
+            "${assets[@]}"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
           if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
             gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isImmutable --jq '.isImmutable' | grep -qx true
@@ -360,6 +440,7 @@ jobs:
       MANIFEST: ${{ needs.build.outputs.manifest }}
       RELEASE_TAG: ${{ needs.publish.outputs.tag }}
       IMMUTABLE_RELEASE: ${{ inputs.immutable-release }}
+      SECURITY_SCAN: ${{ inputs.security-scan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -376,9 +457,16 @@ jobs:
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir download \
             --pattern "$zip_name" --pattern "$manifest_name" --pattern provenance.sigstore.json \
             --pattern bundle.spdx.json --pattern toolchain.spdx.json --pattern sbom.sigstore.json
+          assets=("$zip_name" "$manifest_name" bundle.spdx.json toolchain.spdx.json provenance.sigstore.json sbom.sigstore.json)
+          if [[ "$SECURITY_SCAN" == "true" ]]; then
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir download \
+              --pattern security-scan.json --pattern security-scan.md \
+              --pattern security-scan-predicate.json --pattern security-scan.sigstore.json
+            assets+=(security-scan.json security-scan.md security-scan-predicate.json security-scan.sigstore.json)
+          fi
           if [[ "$IMMUTABLE_RELEASE" == "true" ]]; then
             bash .blueprint/scripts/verify-release.sh "$RELEASE_TAG" "$GITHUB_REPOSITORY"
-            for asset in "$zip_name" "$manifest_name" bundle.spdx.json toolchain.spdx.json provenance.sigstore.json sbom.sigstore.json; do
+            for asset in "${assets[@]}"; do
               gh release verify-asset "$RELEASE_TAG" "download/$asset" --repo "$GITHUB_REPOSITORY"
             done
           fi
@@ -404,6 +492,19 @@ jobs:
             download/sbom-verification.json
           python3 .blueprint/scripts/bundle-sbom.py \
             --archive "download/$zip_name" --output download/bundle.spdx.json --verify
+          if [[ "$SECURITY_SCAN" == "true" ]]; then
+            gh attestation verify "download/$zip_name" \
+              --repo "$GITHUB_REPOSITORY" --bundle download/security-scan.sigstore.json \
+              --predicate-type https://github.com/ai-primitives-attestations/aph-blueprint-ci/predicate/security-scan/v1 \
+              --signer-workflow ai-primitives-attestations/aph-blueprint-ci/.github/workflows/reusable-collection-worker.yml \
+              --signer-digest "$BLUEPRINT_REF" --source-digest "$GITHUB_SHA" \
+              --source-ref "$GITHUB_REF" --deny-self-hosted-runners \
+              --format json > download/scan-verification.json
+            jq -e --slurpfile predicate download/security-scan-predicate.json \
+              'length > 0 and all(.[]; .verificationResult.statement.predicate == $predicate[0])' \
+              download/scan-verification.json
+            python3 .blueprint/scripts/security-scan.py --archive "download/$zip_name" --dist download --verify
+          fi
           cp "download/$zip_name" download/modified.zip
           printf 'changed' >> download/modified.zip
           if gh attestation verify download/modified.zip \

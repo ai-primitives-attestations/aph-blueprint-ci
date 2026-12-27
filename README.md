@@ -40,6 +40,23 @@ at committed gitlinks before validation/build. See the
 [discovery playbook](docs/collection-discovery-playbook.md) for overrides,
 licensing responsibilities, test reproduction and signer-identity changes.
 
+## Optional informational security scan
+
+Set `security-scan: true` on the reusable workflow to scan each built ZIP with
+the caller's lockfile-pinned CLI. The scanner considers supported files
+throughout that collection's ZIP, including nested skills/plugins and bundled
+documentation, not other collections or the whole source repository. It
+does not execute scripts, inspect binary behavior, or prove content safety.
+Repository ignore files are disabled (`--ignore-trust none`).
+
+Findings, including HIGH and CRITICAL, do not block publication. If the scanner
+fails or reports incomplete coverage, the release still carries an explicit
+failed/incomplete status; a placeholder is clearly labeled when a native
+report is unavailable. This is not a clean scan. Storage failures or invalid,
+tampered or unverifiable evidence still fail the existing integrity gate.
+The [scan playbook](docs/security-scan-playbook.md) documents exact scope,
+metadata, release assets, client verification and limitations.
+
 With `immutable-release: true`, repository release immutability must already be
 enabled by an administrator. The publisher verifies the resulting release is
 immutable and verifies GitHub's native attestation after publication. The client
